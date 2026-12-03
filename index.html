@@ -339,6 +339,58 @@
   .msg-alert.success { color: #4CAF50; }
   .msg-alert.error { color: var(--vermelho-mgn); }
 
+  /* CRONOMETRO DA PAUSA */
+  .cronometro {
+    display: none;
+    text-align: center;
+    background: var(--input-bg);
+    border: 1px solid var(--border-dark);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 20px;
+  }
+  .cronometro.ativo { display: block; }
+  .cronometro small { font-size: 13px; color: var(--text-muted); letter-spacing: 0.5px; }
+  .cronometro .tempo {
+    font-size: 44px; font-weight: 800; letter-spacing: 2px;
+    font-variant-numeric: tabular-nums; margin: 4px 0;
+  }
+  .cronometro .limite { font-size: 12px; color: var(--text-muted); }
+  .cronometro.estourou { border-color: var(--vermelho-mgn); box-shadow: 0 0 20px rgba(230,28,36,0.35); }
+  .cronometro.estourou .tempo { color: var(--vermelho-mgn); text-shadow: 0 0 12px rgba(230,28,36,0.6); }
+
+  /* CAMPO DE MOTIVO (LANCHE EXCEDIDO) */
+  .motivo-box {
+    display: none;
+    border: 1px solid var(--vermelho-mgn);
+    background: var(--vermelho-glow);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 20px;
+    box-shadow: 0 0 15px rgba(230,28,36,0.25);
+  }
+  .motivo-box.ativo { display: block; }
+  .motivo-box p {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+  .motivo-box p span { color: var(--vermelho-mgn); }
+  .motivo-box textarea {
+    width: 100%;
+    min-height: 80px;
+    resize: vertical;
+    background: var(--input-bg);
+    border: 1px solid var(--border-dark);
+    color: var(--text-main);
+    padding: 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+  }
+  .motivo-box textarea:focus { border-color: var(--vermelho-mgn); }
+
   /* RESPONSIVE */
   @media (max-width: 900px) {
     main { flex-direction: column; align-items: center; }
@@ -467,6 +519,17 @@
           </div>
         </div>
 
+        <div class="cronometro" id="cronometro">
+          <small id="cronoTitulo">EM PAUSA</small>
+          <div class="tempo" id="cronoTempo">00:00</div>
+          <div class="limite" id="cronoLimite"></div>
+        </div>
+
+        <div class="motivo-box" id="boxMotivo">
+          <p id="txtExcesso"></p>
+          <textarea id="motivo" placeholder="Descreva o motivo de ter ultrapassado o tempo"></textarea>
+        </div>
+
         <button class="btn btn-outline" id="btnVoltar">
           <svg viewBox="0 0 24 24"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path></svg>
           VOLTEI DA PAUSA
@@ -483,6 +546,67 @@
   // Mude para o link do seu Web App Script original
   const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzQq7wnS2n1ZZaLlFvlsdMgaGm0aocAGZU-Dys5u_JEb5gKhENRkpsm5crbrlruRWU4fA/exec";
   const SENHA = "mgn2024";
+  const LIMITE_LANCHE_MIN = 10; // concessao do lanche, em minutos
+
+  // Guarda o inicio da pausa nesta maquina, por atendente
+  function salvarPausa(nome, tipo){
+    localStorage.setItem('mgn_pausa_' + nome, JSON.stringify({tipo: tipo, inicio: Date.now()}));
+  }
+  function lerPausa(nome){
+    try { return JSON.parse(localStorage.getItem('mgn_pausa_' + nome)); } catch(e){ return null; }
+  }
+  function limparPausa(nome){ localStorage.removeItem('mgn_pausa_' + nome); }
+
+  // Retorna minutos que passaram do limite (0 se nao passou ou nao for lanche)
+  function minutosExcedidos(nome){
+    var p = lerPausa(nome);
+    if (!p || p.tipo !== 'Lanche') return 0;
+    var total = (Date.now() - p.inicio) / 60000;
+    return total > LIMITE_LANCHE_MIN ? Math.ceil(total - LIMITE_LANCHE_MIN) : 0;
+  }
+
+  function fmt(seg){
+    var h = Math.floor(seg/3600), m = Math.floor(seg%3600/60), s = seg%60;
+    var mm = String(m).padStart(2,'0'), ss = String(s).padStart(2,'0');
+    return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+  }
+
+  // Cronometro na tela: mostra o tempo da pausa do nome selecionado
+  function atualizarCronometro(){
+    var nome = document.getElementById('nomeVolta').value;
+    var p = nome ? lerPausa(nome) : null;
+    var box = document.getElementById('cronometro');
+    if (!p){ box.classList.remove('ativo','estourou'); return; }
+    var seg = Math.floor((Date.now() - p.inicio) / 1000);
+    document.getElementById('cronoTitulo').textContent = 'EM PAUSA • ' + p.tipo.toUpperCase();
+    document.getElementById('cronoTempo').textContent = fmt(seg);
+    var lim = document.getElementById('cronoLimite');
+    if (p.tipo === 'Lanche'){
+      var passou = seg > LIMITE_LANCHE_MIN * 60;
+      lim.textContent = passou ? 'Limite de ' + LIMITE_LANCHE_MIN + ' min ultrapassado' : 'Limite: ' + LIMITE_LANCHE_MIN + ' min';
+      box.classList.toggle('estourou', passou);
+    } else {
+      lim.textContent = '';
+      box.classList.remove('estourou');
+    }
+    box.classList.add('ativo');
+  }
+
+  function atualizarMotivo(){
+    var nome = document.getElementById('nomeVolta').value;
+    var exc = nome ? minutosExcedidos(nome) : 0;
+    var box = document.getElementById('boxMotivo');
+    if (exc > 0){
+      var total = LIMITE_LANCHE_MIN + exc;
+      document.getElementById('txtExcesso').innerHTML =
+        'Você passou <span>' + total + ' minutos</span> do seu tempo de concessão, passando <span>' +
+        exc + (exc === 1 ? ' minuto' : ' minutos') + '</span> do tempo concedido. Informe o motivo:';
+      box.classList.add('ativo');
+    } else {
+      box.classList.remove('ativo');
+    }
+    return exc;
+  }
 
   // ===== EDITE APENAS AQUI PARA INCLUIR OU REMOVER ATENDENTES =====
   const ATENDENTES = [
@@ -522,9 +646,14 @@
     // Se trocar direto no campo da volta, atualiza tambem
     document.getElementById('nomeVolta').addEventListener('change', function(){
       if (this.value) localStorage.setItem('mgn_atendente', this.value);
+      atualizarMotivo();
+      atualizarCronometro();
     });
   }
   montarListas();
+  atualizarMotivo();
+  atualizarCronometro();
+  setInterval(function(){ atualizarCronometro(); atualizarMotivo(); }, 1000);
 
   function formatDateTime(){
     const d = new Date();
@@ -566,6 +695,9 @@
           horaInicio: hora
         })
       });
+      salvarPausa(nome, tipoEl.value);
+      atualizarMotivo();
+      atualizarCronometro();
       displayMessage('msgIniciar', 'Operação concluída. Pausa iniciada às ' + hora + '.', true);
     } catch(err) {
       displayMessage('msgIniciar', 'Falha na conexão. Verifique o endpoint.', false);
@@ -577,6 +709,14 @@
   document.getElementById('btnVoltar').addEventListener('click', async () => {
     const nome = document.getElementById('nomeVolta').value;
     if(!nome){ displayMessage('msgVoltar','Selecione seu nome antes de registrar o retorno.', false); return; }
+
+    const excesso = atualizarMotivo();
+    const motivo = document.getElementById('motivo').value.trim();
+    if (excesso > 0 && motivo.length < 5){
+      displayMessage('msgVoltar','Tempo de lanche ultrapassado. Informe o motivo para registrar o retorno.', false);
+      document.getElementById('motivo').focus();
+      return;
+    }
 
     const {hora} = formatDateTime();
     const btn = document.getElementById('btnVoltar');
@@ -592,10 +732,30 @@
           senha: SENHA,
           acao: 'finalizar',
           nome: nome,
-          horaFim: hora
+          horaFim: hora,
+          excedeuMin: excesso,
+          motivo: excesso > 0 ? motivo : ''
         })
       });
-      displayMessage('msgVoltar', 'Operação concluída. Retorno registrado às ' + hora + '.', true);
+      var p = lerPausa(nome);
+      var total = '';
+      if (p && p.tipo === 'Lanche'){
+        var seg = Math.floor((Date.now() - p.inicio)/1000);
+        if (excesso > 0){
+          total = ' Você passou ' + (LIMITE_LANCHE_MIN + excesso) + ' minutos do seu tempo de concessão, passando ' +
+                  excesso + (excesso === 1 ? ' minuto' : ' minutos') + ' do tempo concedido.';
+        } else {
+          var min = Math.floor(seg/60);
+          total = ' Você passou ' + min + (min === 1 ? ' minuto' : ' minutos') + ' do seu tempo de concessão.';
+        }
+      } else if (p){
+        total = ' Tempo de pausa: ' + fmt(Math.floor((Date.now() - p.inicio)/1000)) + '.';
+      }
+      limparPausa(nome);
+      document.getElementById('motivo').value = '';
+      atualizarMotivo();
+      atualizarCronometro();
+      displayMessage('msgVoltar', 'Operação concluída. Retorno registrado às ' + hora + '.' + total, true);
     } catch(err) {
       displayMessage('msgVoltar', 'Falha na conexão. Verifique o endpoint.', false);
     }
